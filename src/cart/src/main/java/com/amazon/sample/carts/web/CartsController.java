@@ -110,6 +110,16 @@ public class CartsController {
       .collect(Collectors.toList());
   }
 
+  @ResponseStatus(HttpStatus.OK)
+  @GetMapping(
+    value = "/{customerId}/items/count",
+    produces = MediaType.APPLICATION_JSON_VALUE
+  )
+  @Operation(summary = "Count items in a cart", operationId = "countItems")
+  public int countItems(@PathVariable String customerId) {
+    return this.service.items(customerId).size();
+  }
+
   @ResponseStatus(HttpStatus.CREATED)
   @PostMapping(
     value = "/{customerId}/items",
