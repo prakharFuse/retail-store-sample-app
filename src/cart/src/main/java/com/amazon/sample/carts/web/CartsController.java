@@ -127,7 +127,7 @@ public class CartsController {
   )
   @Operation(summary = "Whether a cart has no items", operationId = "isEmpty")
   public boolean isEmpty(@PathVariable String customerId) {
-    return countItems(customerId) == 0;
+    return countItems(customerId) < 1;
   }
 
   @ResponseStatus(HttpStatus.CREATED)
