@@ -120,6 +120,16 @@ public class CartsController {
     return this.service.items(customerId).size();
   }
 
+  @ResponseStatus(HttpStatus.OK)
+  @GetMapping(
+    value = "/{customerId}/empty",
+    produces = MediaType.APPLICATION_JSON_VALUE
+  )
+  @Operation(summary = "Whether a cart has no items", operationId = "isEmpty")
+  public boolean isEmpty(@PathVariable String customerId) {
+    return countItems(customerId) == 0;
+  }
+
   @ResponseStatus(HttpStatus.CREATED)
   @PostMapping(
     value = "/{customerId}/items",
