@@ -132,6 +132,8 @@ func main() {
 	catalog.GET("/size", c.CatalogSize)
 	catalog.GET("/tags", c.ListTags)
 	catalog.GET("/products/:id", c.GetProduct)
+	catalog.POST("/products", c.CreateProduct)
+	catalog.PUT("/products/:id", c.UpdateProduct)
 	catalog.GET("/search", c.SearchProducts)
 	catalog.POST("/reindex", c.ReindexProducts)
 
