@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/testcontainers/testcontainers-go"
@@ -87,6 +88,8 @@ func router() *gin.Engine {
 	catalog.GET("/size", c.CatalogSize)
 	catalog.GET("/tags", c.ListTags)
 	catalog.GET("/product/:id", c.GetProduct)
+	catalog.POST("/products", c.CreateProduct)
+	catalog.PUT("/products/:id", c.UpdateProduct)
 
 	return router
 }
@@ -125,6 +128,14 @@ func prepareContainer(ctx context.Context) (testcontainers.Container, string, er
 func makeRequest(method, url string, body interface{}) *httptest.ResponseRecorder {
 	requestBody, _ := json.Marshal(body)
 	request, _ := http.NewRequest(method, url, bytes.NewBuffer(requestBody))
+	writer := httptest.NewRecorder()
+	router().ServeHTTP(writer, request)
+	return writer
+}
+
+func makeRawRequest(method, url, body string) *httptest.ResponseRecorder {
+	request, _ := http.NewRequest(method, url, strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
 	writer := httptest.NewRecorder()
 	router().ServeHTTP(writer, request)
 	return writer
