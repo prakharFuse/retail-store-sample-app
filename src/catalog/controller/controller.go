@@ -17,14 +17,17 @@
 package controller
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 
 	"github.com/aws-containers/retail-store-sample-app/catalog/api"
 	"github.com/aws-containers/retail-store-sample-app/catalog/httputil"
 	"github.com/aws-containers/retail-store-sample-app/catalog/model"
+	"github.com/aws-containers/retail-store-sample-app/catalog/repository"
 	"github.com/gin-gonic/gin"
 )
 
@@ -108,6 +111,98 @@ func (c *Controller) GetProduct(ctx *gin.Context) {
 		return
 	}
 	ctx.JSON(http.StatusOK, product)
+}
+
+var productIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// CreateProduct godoc
+// @Summary Create product
+// @Description Create a product. The id is generated when omitted.
+// @Tags catalog
+// @Accept  json
+// @Produce  json
+// @Param product body model.ProductRequest true "Product"
+// @Success 201 {object} model.Product
+// @Failure 400 {object} httputil.HTTPError
+// @Failure 409 {object} httputil.HTTPError
+// @Failure 500 {object} httputil.HTTPError
+// @Router /catalog/products [post]
+func (c *Controller) CreateProduct(ctx *gin.Context) {
+	var req model.ProductRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		httputil.NewError(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	if strings.TrimSpace(req.Name) == "" {
+		httputil.NewError(ctx, http.StatusBadRequest, fmt.Errorf("name is required"))
+		return
+	}
+
+	if id := strings.TrimSpace(req.ID); id != "" && !productIDPattern.MatchString(id) {
+		httputil.NewError(ctx, http.StatusBadRequest, fmt.Errorf("id must be 1-64 letters, digits, '-' or '_'"))
+		return
+	}
+
+	product, err := c.api.CreateProduct(req, ctx.Request.Context())
+	if err != nil {
+		writeProductError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusCreated, product)
+}
+
+// UpdateProduct godoc
+// @Summary Update product
+// @Description Replace a product's fields and tags. Omitted tags clear all tags.
+// @Tags catalog
+// @Accept  json
+// @Produce  json
+// @Param id path string true "product ID"
+// @Param product body model.ProductRequest true "Product"
+// @Success 200 {object} model.Product
+// @Failure 400 {object} httputil.HTTPError
+// @Failure 404 {object} httputil.HTTPError
+// @Failure 500 {object} httputil.HTTPError
+// @Router /catalog/products/{id} [put]
+func (c *Controller) UpdateProduct(ctx *gin.Context) {
+	id := ctx.Param("id")
+
+	var req model.ProductRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		httputil.NewError(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	if strings.TrimSpace(req.Name) == "" {
+		httputil.NewError(ctx, http.StatusBadRequest, fmt.Errorf("name is required"))
+		return
+	}
+
+	if bodyID := strings.TrimSpace(req.ID); bodyID != "" && bodyID != id {
+		httputil.NewError(ctx, http.StatusBadRequest, fmt.Errorf("id in body does not match path"))
+		return
+	}
+
+	product, err := c.api.UpdateProduct(id, req, ctx.Request.Context())
+	if err != nil {
+		writeProductError(ctx, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, product)
+}
+
+func writeProductError(ctx *gin.Context, err error) {
+	switch {
+	case errors.Is(err, repository.ErrUnknownTag):
+		httputil.NewError(ctx, http.StatusBadRequest, err)
+	case errors.Is(err, repository.ErrProductExists):
+		httputil.NewError(ctx, http.StatusConflict, err)
+	case errors.Is(err, repository.ErrProductNotFound):
+		httputil.NewError(ctx, http.StatusNotFound, err)
+	default:
+		httputil.NewError(ctx, http.StatusInternalServerError, err)
+	}
 }
 
 // CatalogSize godoc

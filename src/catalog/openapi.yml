@@ -65,6 +65,42 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/httputil.HTTPError"
+    post:
+      tags:
+        - catalog
+      summary: Create product
+      description: Create a product. The id is generated when omitted.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/model.ProductRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/model.Product"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
+        "409":
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
   "/catalog/search":
     get:
       tags:
@@ -127,6 +163,49 @@ paths:
           required: true
           schema:
             type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/model.Product"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
+    put:
+      tags:
+        - catalog
+      summary: Update product
+      description: Replaces the product's name, description, price and tags. Omitted tags clear all tags.
+      parameters:
+        - name: id
+          in: path
+          description: product ID
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/model.ProductRequest"
       responses:
         "200":
           description: OK
@@ -253,6 +332,27 @@ components:
           type: array
           items:
             "$ref": "#/components/schemas/model.Tag"
+    model.ProductRequest:
+      type: object
+      required:
+        - name
+        - price
+      properties:
+        id:
+          type: string
+          description: Optional on create, generated when omitted
+        name:
+          type: string
+        description:
+          type: string
+        price:
+          type: integer
+          minimum: 0
+        tags:
+          type: array
+          description: Tag names from GET /catalog/tags
+          items:
+            type: string
     model.Tag:
       type: object
       properties:
