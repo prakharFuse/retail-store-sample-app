@@ -18,11 +18,19 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 
 	"github.com/aws-containers/retail-store-sample-app/catalog/model"
 	"github.com/aws-containers/retail-store-sample-app/catalog/repository"
+	"github.com/google/uuid"
 )
+
+var ErrInvalidProduct = errors.New("invalid product")
+
+var productIDPattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
 // CatalogAPI type
 type CatalogAPI struct {
@@ -40,6 +48,65 @@ func (a *CatalogAPI) GetProducts(tags []string, order string, pageNum, pageSize 
 
 func (a *CatalogAPI) GetProduct(id string, ctx context.Context) (*model.Product, error) {
 	return a.repository.GetProduct(id, ctx)
+}
+
+func validateProductRequest(req model.ProductRequest) error {
+	if strings.TrimSpace(req.Name) == "" {
+		return fmt.Errorf("%w: name is required", ErrInvalidProduct)
+	}
+	if req.Price == nil {
+		return fmt.Errorf("%w: price is required", ErrInvalidProduct)
+	}
+	if *req.Price < 0 {
+		return fmt.Errorf("%w: price must not be negative", ErrInvalidProduct)
+	}
+	for _, tag := range req.Tags {
+		if strings.TrimSpace(tag) == "" {
+			return fmt.Errorf("%w: tag names must not be empty", ErrInvalidProduct)
+		}
+	}
+	return nil
+}
+
+func (a *CatalogAPI) CreateProduct(req model.ProductRequest, ctx context.Context) (*model.Product, error) {
+	if err := validateProductRequest(req); err != nil {
+		return nil, err
+	}
+
+	id := req.ID
+	if id == "" {
+		id = uuid.New().String()
+	} else if !productIDPattern.MatchString(id) {
+		return nil, fmt.Errorf("%w: id must be 1-64 letters, digits or hyphens", ErrInvalidProduct)
+	}
+
+	product := &model.Product{
+		ID:          id,
+		Name:        strings.TrimSpace(req.Name),
+		Description: req.Description,
+		Price:       *req.Price,
+	}
+
+	return a.repository.CreateProduct(product, req.Tags, ctx)
+}
+
+func (a *CatalogAPI) UpdateProduct(id string, req model.ProductRequest, ctx context.Context) (*model.Product, error) {
+	if err := validateProductRequest(req); err != nil {
+		return nil, err
+	}
+
+	if req.ID != "" && req.ID != id {
+		return nil, fmt.Errorf("%w: id in body does not match path", ErrInvalidProduct)
+	}
+
+	product := &model.Product{
+		ID:          id,
+		Name:        strings.TrimSpace(req.Name),
+		Description: req.Description,
+		Price:       *req.Price,
+	}
+
+	return a.repository.UpdateProduct(product, req.Tags, ctx)
 }
 
 func (a *CatalogAPI) GetTags(ctx context.Context) ([]model.Tag, error) {
