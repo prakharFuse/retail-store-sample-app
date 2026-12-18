@@ -134,6 +134,8 @@ func main() {
 	catalog.GET("/products/:id", c.GetProduct)
 	catalog.GET("/search", c.SearchProducts)
 	catalog.POST("/reindex", c.ReindexProducts)
+	catalog.POST("/products", c.CreateProduct)
+	catalog.PUT("/products/:id", c.UpdateProduct)
 
 	r.GET("/health", func(c *gin.Context) {
 		if !chaosController.IsHealthy() {

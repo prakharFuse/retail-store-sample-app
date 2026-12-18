@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -22,7 +23,13 @@ type CatalogRepository interface {
 	CountProducts(tags []string, ctx context.Context) (int, error)
 	GetProduct(id string, ctx context.Context) (*model.Product, error)
 	GetTags(ctx context.Context) ([]model.Tag, error)
+	GetTagsByName(names []string, ctx context.Context) ([]model.Tag, error)
+	CreateProduct(product *model.Product, ctx context.Context) error
+	UpdateProduct(product *model.Product, ctx context.Context) error
 }
+
+var ErrProductNotFound = errors.New("product not found")
+var ErrProductExists = errors.New("product already exists")
 
 func createMySQLDatabase(config config.DatabaseConfiguration) (*gorm.DB, error) {
 	connectionString := fmt.Sprintf("%s:%s@tcp(%s)/%s?timeout=%ds&charset=utf8mb4&parseTime=True&loc=Local", config.User, config.Password, config.Endpoint, config.Name, config.ConnectTimeout)
@@ -31,7 +38,7 @@ func createMySQLDatabase(config config.DatabaseConfiguration) (*gorm.DB, error) 
 	var err error
 
 	for i := 0; i < 6; i++ {
-		db, err = gorm.Open(mysql.Open(connectionString), &gorm.Config{})
+		db, err = gorm.Open(mysql.Open(connectionString), &gorm.Config{TranslateError: true})
 		if err == nil {
 			return db, nil
 		}
@@ -51,7 +58,7 @@ func NewRepository(config config.DatabaseConfiguration) (CatalogRepository, erro
 		db, err = createMySQLDatabase(config)
 	} else {
 		fmt.Println("Using in-memory database")
-		db, err = gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
+		db, err = gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{TranslateError: true})
 	}
 
 	if err != nil {
@@ -205,4 +212,59 @@ func (db *Database) GetTags(ctx context.Context) ([]model.Tag, error) {
 	}
 
 	return tags, err
+}
+
+func (db *Database) GetTagsByName(names []string, ctx context.Context) ([]model.Tag, error) {
+	tags := []model.Tag{}
+
+	if len(names) == 0 {
+		return tags, nil
+	}
+
+	err := db.DB.WithContext(ctx).
+		Where("name IN ?", names).
+		Find(&tags).Error
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch tags: %w", err)
+	}
+
+	return tags, nil
+}
+
+func (db *Database) CreateProduct(product *model.Product, ctx context.Context) error {
+	err := db.DB.WithContext(ctx).Create(product).Error
+	if errors.Is(err, gorm.ErrDuplicatedKey) {
+		return ErrProductExists
+	}
+	return err
+}
+
+func (db *Database) UpdateProduct(product *model.Product, ctx context.Context) error {
+	return db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existing model.Product
+
+		if err := tx.Where("id = ?", product.ID).First(&existing).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrProductNotFound
+			}
+			return err
+		}
+
+		err := tx.Model(&existing).
+			Select("name", "description", "price").
+			Updates(model.Product{
+				Name:        product.Name,
+				Description: product.Description,
+				Price:       product.Price,
+			}).Error
+		if err != nil {
+			return err
+		}
+
+		assoc := tx.Model(&existing).Association("Tags")
+		if len(product.Tags) == 0 {
+			return assoc.Clear()
+		}
+		return assoc.Replace(product.Tags)
+	})
 }
