@@ -17,16 +17,19 @@
 package test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 
 	"github.com/aws-containers/retail-store-sample-app/catalog/httputil"
 	"github.com/aws-containers/retail-store-sample-app/catalog/model"
+	"github.com/aws-containers/retail-store-sample-app/catalog/repository"
 )
 
 func productBody(id, name string, price int, tags string) string {
@@ -138,4 +141,97 @@ func TestCreateProductDuplicateID(t *testing.T) {
 
 	assert.Equal(t, http.StatusCreated, first.Code)
 	assert.Equal(t, http.StatusConflict, second.Code)
+}
+
+func tagNames(tags []model.Tag) []string {
+	names := []string{}
+	for _, tag := range tags {
+		names = append(names, tag.Name)
+	}
+	return names
+}
+
+func createTestProduct(t *testing.T, r *gin.Engine, tags string) string {
+	id := uuid.NewString()
+	writer := doRequest(r, "POST", "/catalog/products", productBody(id, "Original", 10, tags))
+	assert.Equal(t, http.StatusCreated, writer.Code)
+	return id
+}
+
+func TestUpdateProduct(t *testing.T) {
+	r := router()
+	id := createTestProduct(t, r, `["accessories"]`)
+
+	writer := doRequest(r, "PUT", "/catalog/products/"+id, productBody("", "Renamed", 99, `["clothing","food"]`))
+	assert.Equal(t, http.StatusOK, writer.Code)
+
+	writer = doRequest(r, "GET", "/catalog/products/"+id, "")
+	assert.Equal(t, http.StatusOK, writer.Code)
+	product := decodeProduct(t, writer.Body.Bytes())
+	assert.Equal(t, "Renamed", product.Name)
+	assert.Equal(t, 99, product.Price)
+	assert.ElementsMatch(t, []string{"clothing", "food"}, tagNames(product.Tags))
+}
+
+func TestUpdateProductClearsTags(t *testing.T) {
+	r := router()
+	id := createTestProduct(t, r, `["accessories","food"]`)
+
+	writer := doRequest(r, "PUT", "/catalog/products/"+id, productBody("", "Original", 10, `[]`))
+	assert.Equal(t, http.StatusOK, writer.Code)
+
+	writer = doRequest(r, "GET", "/catalog/products/"+id, "")
+	assert.Equal(t, 0, len(decodeProduct(t, writer.Body.Bytes()).Tags))
+}
+
+func TestUpdateProductMissing(t *testing.T) {
+	writer := doRequest(router(), "PUT", "/catalog/products/does-not-exist", productBody("", "Ghost", 1, `[]`))
+
+	assert.Equal(t, http.StatusNotFound, writer.Code)
+	assert.Equal(t, "product not found", decodeError(t, writer.Body.Bytes()).Message)
+}
+
+func TestUpdateProductBlankName(t *testing.T) {
+	r := router()
+	id := createTestProduct(t, r, `[]`)
+
+	writer := doRequest(r, "PUT", "/catalog/products/"+id, productBody("", "   ", 1, `[]`))
+
+	assert.Equal(t, http.StatusBadRequest, writer.Code)
+}
+
+func TestUpdateProductIDMismatch(t *testing.T) {
+	r := router()
+	id := createTestProduct(t, r, `[]`)
+
+	writer := doRequest(r, "PUT", "/catalog/products/"+id, productBody(uuid.NewString(), "Other", 1, `[]`))
+
+	assert.Equal(t, http.StatusBadRequest, writer.Code)
+	assert.Equal(t, "id in body does not match path", decodeError(t, writer.Body.Bytes()).Message)
+}
+
+func TestUpdateProductUnknownTag(t *testing.T) {
+	r := router()
+	id := createTestProduct(t, r, `["food"]`)
+
+	writer := doRequest(r, "PUT", "/catalog/products/"+id, productBody("", "Original", 10, `["nosuchtag"]`))
+	assert.Equal(t, http.StatusBadRequest, writer.Code)
+
+	writer = doRequest(r, "GET", "/catalog/products/"+id, "")
+	assert.Equal(t, []string{"food"}, tagNames(decodeProduct(t, writer.Body.Bytes()).Tags))
+}
+
+func TestProductUpdateSurvivesRestart(t *testing.T) {
+	id := "87e89b11-d319-446d-b9be-50adcca5224a"
+
+	writer := doRequest(router(), "PUT", "/catalog/products/"+id, productBody("", "Parasol Updated", 125, `["vehicles"]`))
+	assert.Equal(t, http.StatusOK, writer.Code)
+
+	restarted, err := repository.NewRepository(dbConfig)
+	assert.NoError(t, err)
+
+	product, err := restarted.GetProduct(id, context.Background())
+	assert.NoError(t, err)
+	assert.Equal(t, "Parasol Updated", product.Name)
+	assert.Equal(t, []string{"vehicles"}, tagNames(product.Tags))
 }
