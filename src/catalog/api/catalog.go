@@ -19,9 +19,11 @@ package api
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/aws-containers/retail-store-sample-app/catalog/model"
 	"github.com/aws-containers/retail-store-sample-app/catalog/repository"
+	"github.com/google/uuid"
 )
 
 // CatalogAPI type
@@ -40,6 +42,28 @@ func (a *CatalogAPI) GetProducts(tags []string, order string, pageNum, pageSize 
 
 func (a *CatalogAPI) GetProduct(id string, ctx context.Context) (*model.Product, error) {
 	return a.repository.GetProduct(id, ctx)
+}
+
+func (a *CatalogAPI) CreateProduct(request model.ProductRequest, ctx context.Context) (*model.Product, error) {
+	id := strings.TrimSpace(request.ID)
+	if id == "" {
+		id = uuid.NewString()
+	}
+
+	return a.repository.CreateProduct(toProduct(id, request), request.Tags, ctx)
+}
+
+func (a *CatalogAPI) UpdateProduct(id string, request model.ProductRequest, ctx context.Context) (*model.Product, error) {
+	return a.repository.UpdateProduct(toProduct(id, request), request.Tags, ctx)
+}
+
+func toProduct(id string, request model.ProductRequest) model.Product {
+	return model.Product{
+		ID:          id,
+		Name:        strings.TrimSpace(request.Name),
+		Description: request.Description,
+		Price:       *request.Price,
+	}
 }
 
 func (a *CatalogAPI) GetTags(ctx context.Context) ([]model.Tag, error) {
