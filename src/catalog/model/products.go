@@ -16,6 +16,14 @@
 
 package model
 
+import (
+	"errors"
+	"regexp"
+	"strings"
+)
+
+var productIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
 type Product struct {
 	ID          string `json:"id" gorm:"primaryKey"`
 	Name        string `json:"name"`
@@ -26,4 +34,55 @@ type Product struct {
 
 type CatalogSizeResponse struct {
 	Size int `json:"size"`
+}
+
+type ProductRequest struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Price       *int     `json:"price"`
+	Tags        []string `json:"tags"`
+}
+
+// Validate trims and normalises the request in place.
+func (r *ProductRequest) Validate() error {
+	r.ID = strings.TrimSpace(r.ID)
+	r.Name = strings.TrimSpace(r.Name)
+
+	if r.ID != "" && !productIDPattern.MatchString(r.ID) {
+		return errors.New("id must be 1-64 characters of letters, digits, '-' or '_'")
+	}
+
+	if r.Name == "" {
+		return errors.New("name is required")
+	}
+
+	if r.Price == nil {
+		return errors.New("price is required")
+	}
+
+	if *r.Price < 0 {
+		return errors.New("price must be zero or greater")
+	}
+
+	if r.Tags != nil {
+		seen := make(map[string]bool, len(r.Tags))
+		tags := make([]string, 0, len(r.Tags))
+
+		for _, tag := range r.Tags {
+			tag = strings.ToLower(strings.TrimSpace(tag))
+			if tag == "" {
+				return errors.New("tag names must not be empty")
+			}
+
+			if !seen[tag] {
+				seen[tag] = true
+				tags = append(tags, tag)
+			}
+		}
+
+		r.Tags = tags
+	}
+
+	return nil
 }

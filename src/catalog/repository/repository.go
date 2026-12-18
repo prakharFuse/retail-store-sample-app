@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/aws-containers/retail-store-sample-app/catalog/config"
@@ -11,6 +13,12 @@ import (
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/plugin/opentelemetry/tracing"
+)
+
+var (
+	ErrProductNotFound = errors.New("product not found")
+	ErrProductExists   = errors.New("product already exists")
+	ErrUnknownTag      = errors.New("unknown tag")
 )
 
 type Database struct {
@@ -22,6 +30,8 @@ type CatalogRepository interface {
 	CountProducts(tags []string, ctx context.Context) (int, error)
 	GetProduct(id string, ctx context.Context) (*model.Product, error)
 	GetTags(ctx context.Context) ([]model.Tag, error)
+	CreateProduct(product model.Product, tagNames []string, ctx context.Context) (*model.Product, error)
+	UpdateProduct(id string, product model.Product, tagNames []string, ctx context.Context) (*model.Product, error)
 }
 
 func createMySQLDatabase(config config.DatabaseConfiguration) (*gorm.DB, error) {
@@ -31,7 +41,7 @@ func createMySQLDatabase(config config.DatabaseConfiguration) (*gorm.DB, error) 
 	var err error
 
 	for i := 0; i < 6; i++ {
-		db, err = gorm.Open(mysql.Open(connectionString), &gorm.Config{})
+		db, err = gorm.Open(mysql.Open(connectionString), &gorm.Config{TranslateError: true})
 		if err == nil {
 			return db, nil
 		}
@@ -51,7 +61,7 @@ func NewRepository(config config.DatabaseConfiguration) (CatalogRepository, erro
 		db, err = createMySQLDatabase(config)
 	} else {
 		fmt.Println("Using in-memory database")
-		db, err = gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
+		db, err = gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{TranslateError: true})
 	}
 
 	if err != nil {
@@ -205,4 +215,107 @@ func (db *Database) GetTags(ctx context.Context) ([]model.Tag, error) {
 	}
 
 	return tags, err
+}
+
+func findTags(tx *gorm.DB, names []string) ([]model.Tag, error) {
+	tags := []model.Tag{}
+
+	if len(names) == 0 {
+		return tags, nil
+	}
+
+	if err := tx.Where("name IN ?", names).Find(&tags).Error; err != nil {
+		return nil, err
+	}
+
+	found := make(map[string]bool, len(tags))
+	for _, tag := range tags {
+		found[tag.Name] = true
+	}
+
+	missing := []string{}
+	for _, name := range names {
+		if !found[name] {
+			missing = append(missing, name)
+		}
+	}
+
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("%w: %s", ErrUnknownTag, strings.Join(missing, ", "))
+	}
+
+	return tags, nil
+}
+
+func (db *Database) CreateProduct(product model.Product, tagNames []string, ctx context.Context) (*model.Product, error) {
+	err := db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existing model.Product
+		r := tx.Where("id = ?", product.ID).Limit(1).Find(&existing)
+		if r.Error != nil {
+			return r.Error
+		}
+		if r.RowsAffected > 0 {
+			return fmt.Errorf("%w: %s", ErrProductExists, product.ID)
+		}
+
+		tags, err := findTags(tx, tagNames)
+		if err != nil {
+			return err
+		}
+
+		product.Tags = tags
+
+		if err := tx.Create(&product).Error; err != nil {
+			if errors.Is(err, gorm.ErrDuplicatedKey) {
+				return fmt.Errorf("%w: %s", ErrProductExists, product.ID)
+			}
+			return err
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return db.GetProduct(product.ID, ctx)
+}
+
+func (db *Database) UpdateProduct(id string, product model.Product, tagNames []string, ctx context.Context) (*model.Product, error) {
+	err := db.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var existing model.Product
+		if err := tx.Where("id = ?", id).First(&existing).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return fmt.Errorf("%w: %s", ErrProductNotFound, id)
+			}
+			return err
+		}
+
+		tags, err := findTags(tx, tagNames)
+		if err != nil {
+			return err
+		}
+
+		if err := tx.Model(&existing).
+			Select("Name", "Description", "Price").
+			Updates(model.Product{
+				Name:        product.Name,
+				Description: product.Description,
+				Price:       product.Price,
+			}).Error; err != nil {
+			return err
+		}
+
+		association := tx.Model(&existing).Association("Tags")
+		if len(tags) == 0 {
+			return association.Clear()
+		}
+
+		return association.Replace(tags)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return db.GetProduct(id, ctx)
 }

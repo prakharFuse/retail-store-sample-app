@@ -17,6 +17,7 @@
 package controller
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -25,6 +26,7 @@ import (
 	"github.com/aws-containers/retail-store-sample-app/catalog/api"
 	"github.com/aws-containers/retail-store-sample-app/catalog/httputil"
 	"github.com/aws-containers/retail-store-sample-app/catalog/model"
+	"github.com/aws-containers/retail-store-sample-app/catalog/repository"
 	"github.com/gin-gonic/gin"
 )
 
@@ -108,6 +110,101 @@ func (c *Controller) GetProduct(ctx *gin.Context) {
 		return
 	}
 	ctx.JSON(http.StatusOK, product)
+}
+
+// CreateProduct godoc
+// @Summary Create product
+// @Description Create a product. Tags must already exist.
+// @Tags catalog
+// @Accept  json
+// @Produce  json
+// @Param product body model.ProductRequest true "product"
+// @Success 201 {object} model.Product
+// @Failure 400 {object} httputil.HTTPError
+// @Failure 409 {object} httputil.HTTPError
+// @Failure 500 {object} httputil.HTTPError
+// @Router /catalog/products [post]
+func (c *Controller) CreateProduct(ctx *gin.Context) {
+	var req model.ProductRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		httputil.NewError(ctx, http.StatusBadRequest, fmt.Errorf("invalid request body: %w", err))
+		return
+	}
+
+	if err := req.Validate(); err != nil {
+		httputil.NewError(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	product, err := c.api.CreateProduct(req, ctx.Request.Context())
+	if err != nil {
+		writeProductError(ctx, err)
+		return
+	}
+
+	ctx.Header("Location", "/catalog/products/"+product.ID)
+	ctx.JSON(http.StatusCreated, product)
+}
+
+// UpdateProduct godoc
+// @Summary Update product
+// @Description Update a product. The tags list replaces the product's tags.
+// @Tags catalog
+// @Accept  json
+// @Produce  json
+// @Param id path string true "product ID"
+// @Param product body model.ProductRequest true "product"
+// @Success 200 {object} model.Product
+// @Failure 400 {object} httputil.HTTPError
+// @Failure 404 {object} httputil.HTTPError
+// @Failure 500 {object} httputil.HTTPError
+// @Router /catalog/products/{id} [put]
+func (c *Controller) UpdateProduct(ctx *gin.Context) {
+	id := ctx.Param("id")
+
+	var req model.ProductRequest
+	if err := ctx.ShouldBindJSON(&req); err != nil {
+		httputil.NewError(ctx, http.StatusBadRequest, fmt.Errorf("invalid request body: %w", err))
+		return
+	}
+
+	if err := req.Validate(); err != nil {
+		httputil.NewError(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	if req.ID != "" && req.ID != id {
+		httputil.NewError(ctx, http.StatusBadRequest, errors.New("id in body does not match path"))
+		return
+	}
+
+	if req.Tags == nil {
+		httputil.NewError(ctx, http.StatusBadRequest, errors.New("tags is required; send [] to remove all tags"))
+		return
+	}
+
+	product, err := c.api.UpdateProduct(id, req, ctx.Request.Context())
+	if err != nil {
+		writeProductError(ctx, err)
+		return
+	}
+
+	ctx.JSON(http.StatusOK, product)
+}
+
+func writeProductError(ctx *gin.Context, err error) {
+	status := http.StatusInternalServerError
+
+	switch {
+	case errors.Is(err, repository.ErrUnknownTag):
+		status = http.StatusBadRequest
+	case errors.Is(err, repository.ErrProductNotFound):
+		status = http.StatusNotFound
+	case errors.Is(err, repository.ErrProductExists):
+		status = http.StatusConflict
+	}
+
+	httputil.NewError(ctx, status, err)
 }
 
 // CatalogSize godoc
