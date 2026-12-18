@@ -65,6 +65,43 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/httputil.HTTPError"
+    post:
+      tags:
+        - catalog
+      summary: Create product
+      description: Create a product. Tags must already exist (see the tags listing operation).
+      requestBody:
+        description: product
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/model.ProductRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/model.Product"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
+        "409":
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
   "/catalog/search":
     get:
       tags:
@@ -127,6 +164,50 @@ paths:
           required: true
           schema:
             type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/model.Product"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
+    put:
+      tags:
+        - catalog
+      summary: Update product
+      description: Update a product. The tags list replaces the product's tags; tags must already exist.
+      parameters:
+        - name: id
+          in: path
+          description: product ID
+          required: true
+          schema:
+            type: string
+      requestBody:
+        description: product
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/model.ProductRequest"
       responses:
         "200":
           description: OK
@@ -253,6 +334,28 @@ components:
           type: array
           items:
             "$ref": "#/components/schemas/model.Tag"
+    model.ProductRequest:
+      type: object
+      required:
+        - name
+        - price
+      properties:
+        id:
+          type: string
+          pattern: "^[A-Za-z0-9_-]{1,64}$"
+          description: Optional on create (a UUID is generated when omitted). On update it must match the path ID if present.
+        name:
+          type: string
+        description:
+          type: string
+        price:
+          type: integer
+          minimum: 0
+        tags:
+          type: array
+          description: Names of existing tags (see the tags listing operation). Required on update, where the list replaces the product's tags; send an empty list to remove all tags.
+          items:
+            type: string
     model.Tag:
       type: object
       properties:

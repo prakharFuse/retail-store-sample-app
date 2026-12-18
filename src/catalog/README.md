@@ -40,6 +40,47 @@ Several "utility" endpoints are provided with useful functionality for various s
 | `POST`   | `/chaos/health`          | Causes all health check requests to fail                                           |
 | `DELETE` | `/chaos/health`          | Returns the health check to its default behavior                                   |
 
+## API
+
+Products can be created and edited through the service:
+
+| Method | Path                     | Description                          | Success |
+| ------ | ------------------------ | ------------------------------------ | ------- |
+| `POST` | `/catalog/products`      | Create a product                     | `201`   |
+| `PUT`  | `/catalog/products/{id}` | Update a product, replacing its tags | `200`   |
+
+Both accept a JSON body of `{id?, name, description, price, tags}`. `name` and `price` (an integer of zero or greater) are required. `id` is optional on create (a UUID is generated when omitted) and must be 1-64 letters, digits, `-` or `_`. On update, `tags` is required and `id`, if sent, must match the path.
+
+Create:
+
+```
+curl -X POST localhost:8080/catalog/products \
+  -H 'Content-Type: application/json' \
+  -d '{"id": "my-product", "name": "My Product", "description": "A product", "price": 1500, "tags": ["clothing"]}'
+```
+
+Update:
+
+```
+curl -X PUT localhost:8080/catalog/products/my-product \
+  -H 'Content-Type: application/json' \
+  -d '{"name": "My Product", "description": "A better product", "price": 1700, "tags": ["clothing"]}'
+```
+
+Errors are returned as `{"code": ..., "message": ...}`:
+
+| Status | Cause                                                                                                                                            |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `400`  | Malformed JSON, invalid id, missing name or price, negative price, unknown tag, missing tags on `PUT`, or the body id does not match the path id |
+| `404`  | Unknown product on `PUT`                                                                                                                         |
+| `409`  | The id already exists on `POST`                                                                                                                  |
+
+Notes:
+
+- Tags must already exist (see `GET /catalog/tags`). Tag names are trimmed and lowercased, and `PUT` replaces the product's tags; send `[]` to remove them all.
+- Changes only persist across restarts with `RETAIL_CATALOG_PERSISTENCE_PROVIDER=mysql`. The default in-memory store loses them, and startup seeding never overwrites an existing product.
+- The OpenSearch index is not updated by these endpoints. The existing reindex endpoint (`POST /catalog/reindex`) rebuilds it from the bundled seed data, not from the database.
+
 ## Running
 
 There are two main options for running the service:
@@ -63,7 +104,7 @@ Then run it:
 Test access:
 
 ```
-curl localhost:8080/catalogue
+curl localhost:8080/catalog/products
 ```
 
 ### Docker
@@ -77,7 +118,7 @@ DB_PASSWORD="testing" docker compose up
 Test access:
 
 ```
-curl localhost:8080/catalogue
+curl localhost:8080/catalog/products
 ```
 
 To clean up:

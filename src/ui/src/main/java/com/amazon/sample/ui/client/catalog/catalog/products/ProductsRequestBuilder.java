@@ -3,6 +3,7 @@ package com.amazon.sample.ui.client.catalog.catalog.products;
 import com.amazon.sample.ui.client.catalog.catalog.products.item.ProductsItemRequestBuilder;
 import com.amazon.sample.ui.client.catalog.models.httputil.HTTPError;
 import com.amazon.sample.ui.client.catalog.models.model.Product;
+import com.amazon.sample.ui.client.catalog.models.model.ProductRequest;
 import com.microsoft.kiota.BaseRequestBuilder;
 import com.microsoft.kiota.BaseRequestConfiguration;
 import com.microsoft.kiota.HttpMethod;
@@ -78,6 +79,37 @@ public class ProductsRequestBuilder extends BaseRequestBuilder {
         return this.requestAdapter.sendCollection(requestInfo, errorMapping, Product::createFromDiscriminatorValue);
     }
     /**
+     * Create a product. Tags must already exist (see the tags listing operation).
+     * @param body The request body
+     * @return a {@link Product}
+     * @throws HTTPError When receiving a 400 status code
+     * @throws HTTPError When receiving a 409 status code
+     * @throws HTTPError When receiving a 500 status code
+     */
+    @jakarta.annotation.Nullable
+    public Product post(@jakarta.annotation.Nonnull final ProductRequest body) {
+        return post(body, null);
+    }
+    /**
+     * Create a product. Tags must already exist (see the tags listing operation).
+     * @param body The request body
+     * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
+     * @return a {@link Product}
+     * @throws HTTPError When receiving a 400 status code
+     * @throws HTTPError When receiving a 409 status code
+     * @throws HTTPError When receiving a 500 status code
+     */
+    @jakarta.annotation.Nullable
+    public Product post(@jakarta.annotation.Nonnull final ProductRequest body, @jakarta.annotation.Nullable final java.util.function.Consumer<PostRequestConfiguration> requestConfiguration) {
+        Objects.requireNonNull(body);
+        final RequestInformation requestInfo = toPostRequestInformation(body, requestConfiguration);
+        final HashMap<String, ParsableFactory<? extends Parsable>> errorMapping = new HashMap<String, ParsableFactory<? extends Parsable>>();
+        errorMapping.put("400", HTTPError::createFromDiscriminatorValue);
+        errorMapping.put("409", HTTPError::createFromDiscriminatorValue);
+        errorMapping.put("500", HTTPError::createFromDiscriminatorValue);
+        return this.requestAdapter.send(requestInfo, errorMapping, Product::createFromDiscriminatorValue);
+    }
+    /**
      * Get catalog
      * @return a {@link RequestInformation}
      */
@@ -95,6 +127,30 @@ public class ProductsRequestBuilder extends BaseRequestBuilder {
         final RequestInformation requestInfo = new RequestInformation(HttpMethod.GET, urlTemplate, pathParameters);
         requestInfo.configure(requestConfiguration, GetRequestConfiguration::new, x -> x.queryParameters);
         requestInfo.headers.tryAdd("Accept", "application/json");
+        return requestInfo;
+    }
+    /**
+     * Create a product. Tags must already exist (see the tags listing operation).
+     * @param body The request body
+     * @return a {@link RequestInformation}
+     */
+    @jakarta.annotation.Nonnull
+    public RequestInformation toPostRequestInformation(@jakarta.annotation.Nonnull final ProductRequest body) {
+        return toPostRequestInformation(body, null);
+    }
+    /**
+     * Create a product. Tags must already exist (see the tags listing operation).
+     * @param body The request body
+     * @param requestConfiguration Configuration for the request such as headers, query parameters, and middleware options.
+     * @return a {@link RequestInformation}
+     */
+    @jakarta.annotation.Nonnull
+    public RequestInformation toPostRequestInformation(@jakarta.annotation.Nonnull final ProductRequest body, @jakarta.annotation.Nullable final java.util.function.Consumer<PostRequestConfiguration> requestConfiguration) {
+        Objects.requireNonNull(body);
+        final RequestInformation requestInfo = new RequestInformation(HttpMethod.POST, urlTemplate, pathParameters);
+        requestInfo.configure(requestConfiguration, PostRequestConfiguration::new);
+        requestInfo.headers.tryAdd("Accept", "application/json");
+        requestInfo.setContentFromParsable(requestAdapter, "application/json", body);
         return requestInfo;
     }
     /**
@@ -156,5 +212,11 @@ public class ProductsRequestBuilder extends BaseRequestBuilder {
          */
         @jakarta.annotation.Nullable
         public GetQueryParameters queryParameters = new GetQueryParameters();
+    }
+    /**
+     * Configuration for the request such as headers, query parameters, and middleware options.
+     */
+    @jakarta.annotation.Generated("com.microsoft.kiota")
+    public class PostRequestConfiguration extends BaseRequestConfiguration {
     }
 }
