@@ -12,10 +12,14 @@ import (
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/plugin/opentelemetry/tracing"
 )
 
-var ErrUnknownTag = errors.New("unknown tag")
+var (
+	ErrUnknownTag      = errors.New("unknown tag")
+	ErrProductNotFound = errors.New("product not found")
+)
 
 type Database struct {
 	DB *gorm.DB
@@ -27,6 +31,7 @@ type CatalogRepository interface {
 	GetProduct(id string, ctx context.Context) (*model.Product, error)
 	GetTags(ctx context.Context) ([]model.Tag, error)
 	CreateProduct(product model.Product, tagNames []string, ctx context.Context) (*model.Product, error)
+	UpdateProduct(product model.Product, tagNames []string, ctx context.Context) (*model.Product, error)
 }
 
 func createMySQLDatabase(config config.DatabaseConfiguration) (*gorm.DB, error) {
@@ -239,6 +244,45 @@ func (db *Database) CreateProduct(product model.Product, tagNames []string, ctx 
 
 		// Omit("Tags.*") writes the join rows without touching the tags table
 		return tx.Omit("Tags.*").Create(&product).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &product, nil
+}
+
+func (db *Database) UpdateProduct(product model.Product, tagNames []string, ctx context.Context) (*model.Product, error) {
+	// A cancelled transaction closes its connection, which would delete the in-memory database
+	err := db.DB.WithContext(context.WithoutCancel(ctx)).Transaction(func(tx *gorm.DB) error {
+		// Locked so that concurrent updates cannot mix their tags
+		existing := model.Product{}
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ?", product.ID).
+			First(&existing).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrProductNotFound
+		}
+		if err != nil {
+			return err
+		}
+
+		tags, err := findTags(tx, tagNames)
+		if err != nil {
+			return err
+		}
+
+		// Select makes zero values such as a price of 0 save
+		if err := tx.Model(&existing).Select("Name", "Description", "Price").Updates(product).Error; err != nil {
+			return err
+		}
+
+		if err := tx.Model(&existing).Omit("Tags.*").Association("Tags").Replace(tags); err != nil {
+			return err
+		}
+		product.Tags = tags
+
+		return nil
 	})
 	if err != nil {
 		return nil, err
