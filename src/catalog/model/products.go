@@ -24,6 +24,14 @@ type Product struct {
 	Tags        []Tag  `json:"tags" gorm:"many2many:product_tags;"`
 }
 
+type ProductRequest struct {
+	Name        string `json:"name" binding:"required"`
+	Description string `json:"description" binding:"required"`
+	// Pointer so that a price of 0 satisfies "required"
+	Price *int     `json:"price" binding:"required,min=0,max=2147483647"`
+	Tags  []string `json:"tags" binding:"required"`
+}
+
 type CatalogSizeResponse struct {
 	Size int `json:"size"`
 }

@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/aws-containers/retail-store-sample-app/catalog/config"
@@ -13,6 +15,8 @@ import (
 	"gorm.io/plugin/opentelemetry/tracing"
 )
 
+var ErrUnknownTag = errors.New("unknown tag")
+
 type Database struct {
 	DB *gorm.DB
 }
@@ -22,6 +26,7 @@ type CatalogRepository interface {
 	CountProducts(tags []string, ctx context.Context) (int, error)
 	GetProduct(id string, ctx context.Context) (*model.Product, error)
 	GetTags(ctx context.Context) ([]model.Tag, error)
+	CreateProduct(product model.Product, tagNames []string, ctx context.Context) (*model.Product, error)
 }
 
 func createMySQLDatabase(config config.DatabaseConfiguration) (*gorm.DB, error) {
@@ -221,4 +226,43 @@ func (db *Database) GetTags(ctx context.Context) ([]model.Tag, error) {
 	}
 
 	return tags, err
+}
+
+func (db *Database) CreateProduct(product model.Product, tagNames []string, ctx context.Context) (*model.Product, error) {
+	// A cancelled transaction closes its connection, which would delete the in-memory database
+	err := db.DB.WithContext(context.WithoutCancel(ctx)).Transaction(func(tx *gorm.DB) error {
+		tags, err := findTags(tx, tagNames)
+		if err != nil {
+			return err
+		}
+		product.Tags = tags
+
+		// Omit("Tags.*") writes the join rows without touching the tags table
+		return tx.Omit("Tags.*").Create(&product).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &product, nil
+}
+
+func findTags(tx *gorm.DB, names []string) ([]model.Tag, error) {
+	tags := []model.Tag{}
+	if len(names) == 0 {
+		return tags, nil
+	}
+
+	if err := tx.Where("name IN ?", names).Order("name asc").Find(&tags).Error; err != nil {
+		return nil, err
+	}
+
+	// Compared here because MySQL ignores case in IN
+	for _, name := range names {
+		if !slices.ContainsFunc(tags, func(tag model.Tag) bool { return tag.Name == name }) {
+			return nil, fmt.Errorf("%w: %s", ErrUnknownTag, name)
+		}
+	}
+
+	return tags, nil
 }
