@@ -17,6 +17,7 @@
 package controller
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -25,6 +26,7 @@ import (
 	"github.com/aws-containers/retail-store-sample-app/catalog/api"
 	"github.com/aws-containers/retail-store-sample-app/catalog/httputil"
 	"github.com/aws-containers/retail-store-sample-app/catalog/model"
+	"github.com/aws-containers/retail-store-sample-app/catalog/repository"
 	"github.com/gin-gonic/gin"
 )
 
@@ -108,6 +110,36 @@ func (c *Controller) GetProduct(ctx *gin.Context) {
 		return
 	}
 	ctx.JSON(http.StatusOK, product)
+}
+
+// CreateProduct godoc
+// @Summary Create product
+// @Description Create product
+// @Tags catalog
+// @Accept  json
+// @Produce  json
+// @Param product body model.ProductRequest true "Product to create"
+// @Success 201 {object} model.Product
+// @Failure 400 {object} httputil.HTTPError
+// @Failure 500 {object} httputil.HTTPError
+// @Router /catalog/products [post]
+func (c *Controller) CreateProduct(ctx *gin.Context) {
+	request, err := bindProductRequest(ctx)
+	if err != nil {
+		httputil.NewError(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	product, err := c.api.CreateProduct(request, ctx.Request.Context())
+	if errors.Is(err, repository.ErrUnknownTag) {
+		httputil.NewError(ctx, http.StatusBadRequest, err)
+		return
+	}
+	if err != nil {
+		httputil.NewError(ctx, http.StatusInternalServerError, err)
+		return
+	}
+	ctx.JSON(http.StatusCreated, product)
 }
 
 // CatalogSize godoc
@@ -236,6 +268,22 @@ func (c *Controller) ReindexProducts(ctx *gin.Context) {
 	}
 
 	ctx.JSON(http.StatusOK, gin.H{"message": "reindex completed successfully"})
+}
+
+func bindProductRequest(ctx *gin.Context) (model.ProductRequest, error) {
+	var request model.ProductRequest
+	if err := ctx.ShouldBindJSON(&request); err != nil {
+		return request, err
+	}
+
+	if strings.TrimSpace(request.Name) == "" {
+		return request, fmt.Errorf("name must not be blank")
+	}
+	if strings.TrimSpace(request.Description) == "" {
+		return request, fmt.Errorf("description must not be blank")
+	}
+
+	return request, nil
 }
 
 func getQueryInt(name string, defaultValue int, ctx *gin.Context) (int, error) {

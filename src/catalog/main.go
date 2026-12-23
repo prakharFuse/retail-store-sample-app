@@ -128,6 +128,7 @@ func main() {
 	catalog.Use(otelgin.Middleware("catalog-server"))
 
 	catalog.GET("/products", c.GetProducts)
+	catalog.POST("/products", c.CreateProduct)
 
 	catalog.GET("/size", c.CatalogSize)
 	catalog.GET("/tags", c.ListTags)
