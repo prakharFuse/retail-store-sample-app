@@ -42,6 +42,22 @@ func createMySQLDatabase(config config.DatabaseConfiguration) (*gorm.DB, error) 
 	return nil, err
 }
 
+func createInMemoryDatabase() (*gorm.DB, error) {
+	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
+	if err != nil {
+		return nil, err
+	}
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, err
+	}
+	// Concurrent connections to a shared-cache SQLite database fail with "table is locked"
+	sqlDB.SetMaxOpenConns(1)
+
+	return db, nil
+}
+
 func NewRepository(config config.DatabaseConfiguration) (CatalogRepository, error) {
 	var db *gorm.DB
 	var err error
@@ -51,7 +67,7 @@ func NewRepository(config config.DatabaseConfiguration) (CatalogRepository, erro
 		db, err = createMySQLDatabase(config)
 	} else {
 		fmt.Println("Using in-memory database")
-		db, err = gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
+		db, err = createInMemoryDatabase()
 	}
 
 	if err != nil {
