@@ -20,11 +20,13 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/aws-containers/retail-store-sample-app/catalog/config"
 	"github.com/aws-containers/retail-store-sample-app/catalog/httputil"
 	"github.com/aws-containers/retail-store-sample-app/catalog/model"
 	"github.com/aws-containers/retail-store-sample-app/catalog/repository"
@@ -290,4 +292,75 @@ func TestUpdatedSeededProductSurvivesRestart(t *testing.T) {
 		Price:       99,
 		Tags:        []model.Tag{vehiclesTag},
 	}, product)
+}
+
+func inMemoryRepository(t *testing.T) repository.CatalogRepository {
+	t.Helper()
+
+	db, err := repository.NewRepository(config.DatabaseConfiguration{Type: "in-memory"})
+	require.NoError(t, err)
+
+	return db
+}
+
+func TestInMemoryConcurrentReadsAndWrites(t *testing.T) {
+	db := inMemoryRepository(t)
+	update := model.Product{
+		ID:          "1ca35e86-4b4c-4124-b6b5-076ba4134d0d",
+		Name:        "Concurrent Widget",
+		Description: "A widget updated while others read",
+		Price:       5,
+	}
+
+	errs := make(chan error, 20*50)
+	var wg sync.WaitGroup
+	for worker := range 20 {
+		wg.Go(func() {
+			for range 50 {
+				var err error
+				if worker < 5 {
+					_, err = db.UpdateProduct(update, []string{"vehicles"}, context.Background())
+				} else {
+					_, err = db.GetProducts(nil, "", 1, 10, context.Background())
+				}
+				if err != nil {
+					errs <- err
+				}
+			}
+		})
+	}
+	wg.Wait()
+	close(errs)
+
+	failures := []error{}
+	for err := range errs {
+		failures = append(failures, err)
+	}
+	assert.Empty(t, failures)
+}
+
+func TestInMemoryUpdateIgnoresCancelledRequest(t *testing.T) {
+	db := inMemoryRepository(t)
+	id := "1ca35e86-4b4c-4124-b6b5-076ba4134d0d"
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := db.UpdateProduct(model.Product{
+		ID:          id,
+		Name:        "Cancelled Widget",
+		Description: "A widget updated after its request was cancelled",
+		Price:       7,
+	}, []string{"food"}, ctx)
+	require.NoError(t, err)
+
+	product, err := db.GetProduct(id, context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, model.Product{
+		ID:          id,
+		Name:        "Cancelled Widget",
+		Description: "A widget updated after its request was cancelled",
+		Price:       7,
+		Tags:        []model.Tag{foodTag},
+	}, *product)
 }
