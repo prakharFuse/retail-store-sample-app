@@ -31,6 +31,7 @@ import (
 var (
 	clothingTag = model.Tag{Name: "clothing", DisplayName: "Clothing"}
 	foodTag     = model.Tag{Name: "food", DisplayName: "Food"}
+	vehiclesTag = model.Tag{Name: "vehicles", DisplayName: "Vehicles"}
 )
 
 func productBody() map[string]any {
@@ -145,4 +146,105 @@ func TestCreateProductInvalidInput(t *testing.T) {
 			assert.NotEmpty(t, response.Message)
 		})
 	}
+}
+
+func updateBody() map[string]any {
+	return map[string]any{
+		"name":        "Updated Widget",
+		"description": "A widget updated by a test",
+		"price":       99,
+		"tags":        []string{"vehicles"},
+	}
+}
+
+func createFoodProduct(t *testing.T) model.Product {
+	t.Helper()
+
+	body := productBody()
+	body["tags"] = []string{"food"}
+
+	return createProduct(t, body)
+}
+
+func TestUpdateProduct(t *testing.T) {
+	created := createFoodProduct(t)
+
+	writer := makeRequest("PUT", "/catalog/products/"+created.ID, updateBody())
+	require.Equal(t, http.StatusOK, writer.Code, writer.Body.String())
+
+	expected := model.Product{
+		ID:          created.ID,
+		Name:        "Updated Widget",
+		Description: "A widget updated by a test",
+		Price:       99,
+		Tags:        []model.Tag{vehiclesTag},
+	}
+
+	var response model.Product
+	require.NoError(t, json.Unmarshal(writer.Body.Bytes(), &response))
+	assert.Equal(t, expected, response)
+	assert.Equal(t, expected, getProduct(t, created.ID))
+}
+
+func TestUpdateProductClearsTagsAndSetsZeroPrice(t *testing.T) {
+	created := createFoodProduct(t)
+
+	body := updateBody()
+	body["price"] = 0
+	body["tags"] = []string{}
+
+	writer := makeRequest("PUT", "/catalog/products/"+created.ID, body)
+	require.Equal(t, http.StatusOK, writer.Code, writer.Body.String())
+
+	product := getProduct(t, created.ID)
+	assert.Equal(t, 0, product.Price)
+	assert.Equal(t, []model.Tag{}, product.Tags)
+}
+
+func TestUpdateProductTwice(t *testing.T) {
+	created := createFoodProduct(t)
+
+	for range 2 {
+		writer := makeRequest("PUT", "/catalog/products/"+created.ID, updateBody())
+		assert.Equal(t, http.StatusOK, writer.Code, writer.Body.String())
+	}
+}
+
+func TestUpdateProductUnknownID(t *testing.T) {
+	writer := makeRequest("PUT", "/catalog/products/missing", updateBody())
+
+	assert.Equal(t, http.StatusNotFound, writer.Code)
+	response := errorResponse(t, writer.Body.Bytes())
+	assert.Equal(t, httputil.HTTPError{Code: http.StatusNotFound, Message: "product not found"}, response)
+}
+
+func TestUpdateProductMissingPrice(t *testing.T) {
+	created := createFoodProduct(t)
+
+	body := updateBody()
+	delete(body, "price")
+
+	writer := makeRequest("PUT", "/catalog/products/"+created.ID, body)
+
+	assert.Equal(t, http.StatusBadRequest, writer.Code)
+	response := errorResponse(t, writer.Body.Bytes())
+	assert.Equal(t, http.StatusBadRequest, response.Code)
+	assert.NotEmpty(t, response.Message)
+}
+
+func TestUpdateProductUnknownTagChangesNothing(t *testing.T) {
+	created := createFoodProduct(t)
+
+	body := updateBody()
+	body["tags"] = []string{"no-such-tag"}
+
+	writer := makeRequest("PUT", "/catalog/products/"+created.ID, body)
+
+	assert.Equal(t, http.StatusBadRequest, writer.Code)
+	response := errorResponse(t, writer.Body.Bytes())
+	assert.Equal(t, httputil.HTTPError{Code: http.StatusBadRequest, Message: "unknown tag: no-such-tag"}, response)
+
+	product := getProduct(t, created.ID)
+	assert.Equal(t, "Test Widget", product.Name)
+	assert.Equal(t, []model.Tag{foodTag}, product.Tags)
 }
