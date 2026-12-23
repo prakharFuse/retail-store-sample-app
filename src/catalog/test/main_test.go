@@ -88,6 +88,11 @@ func router() *gin.Engine {
 	catalog.GET("/tags", c.ListTags)
 	catalog.GET("/product/:id", c.GetProduct)
 
+	catalog.GET("/products", c.GetProducts)
+	catalog.GET("/products/:id", c.GetProduct)
+	catalog.POST("/products", c.CreateProduct)
+	catalog.PUT("/products/:id", c.UpdateProduct)
+
 	return router
 }
 

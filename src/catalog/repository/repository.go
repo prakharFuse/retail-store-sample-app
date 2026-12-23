@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/aws-containers/retail-store-sample-app/catalog/config"
@@ -10,7 +12,13 @@ import (
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/plugin/opentelemetry/tracing"
+)
+
+var (
+	ErrUnknownTag      = errors.New("unknown tag")
+	ErrProductNotFound = errors.New("product not found")
 )
 
 type Database struct {
@@ -22,6 +30,8 @@ type CatalogRepository interface {
 	CountProducts(tags []string, ctx context.Context) (int, error)
 	GetProduct(id string, ctx context.Context) (*model.Product, error)
 	GetTags(ctx context.Context) ([]model.Tag, error)
+	CreateProduct(product model.Product, tagNames []string, ctx context.Context) (*model.Product, error)
+	UpdateProduct(product model.Product, tagNames []string, ctx context.Context) (*model.Product, error)
 }
 
 func createMySQLDatabase(config config.DatabaseConfiguration) (*gorm.DB, error) {
@@ -42,6 +52,22 @@ func createMySQLDatabase(config config.DatabaseConfiguration) (*gorm.DB, error) 
 	return nil, err
 }
 
+func createInMemoryDatabase() (*gorm.DB, error) {
+	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
+	if err != nil {
+		return nil, err
+	}
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, err
+	}
+	// Concurrent connections to a shared-cache SQLite database fail with "table is locked"
+	sqlDB.SetMaxOpenConns(1)
+
+	return db, nil
+}
+
 func NewRepository(config config.DatabaseConfiguration) (CatalogRepository, error) {
 	var db *gorm.DB
 	var err error
@@ -51,7 +77,7 @@ func NewRepository(config config.DatabaseConfiguration) (CatalogRepository, erro
 		db, err = createMySQLDatabase(config)
 	} else {
 		fmt.Println("Using in-memory database")
-		db, err = gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
+		db, err = createInMemoryDatabase()
 	}
 
 	if err != nil {
@@ -205,4 +231,82 @@ func (db *Database) GetTags(ctx context.Context) ([]model.Tag, error) {
 	}
 
 	return tags, err
+}
+
+func (db *Database) CreateProduct(product model.Product, tagNames []string, ctx context.Context) (*model.Product, error) {
+	// A cancelled transaction closes its connection, which would delete the in-memory database
+	err := db.DB.WithContext(context.WithoutCancel(ctx)).Transaction(func(tx *gorm.DB) error {
+		tags, err := findTags(tx, tagNames)
+		if err != nil {
+			return err
+		}
+		product.Tags = tags
+
+		// Omit("Tags.*") writes the join rows without touching the tags table
+		return tx.Omit("Tags.*").Create(&product).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &product, nil
+}
+
+func (db *Database) UpdateProduct(product model.Product, tagNames []string, ctx context.Context) (*model.Product, error) {
+	// A cancelled transaction closes its connection, which would delete the in-memory database
+	err := db.DB.WithContext(context.WithoutCancel(ctx)).Transaction(func(tx *gorm.DB) error {
+		// Locked so that concurrent updates cannot mix their tags
+		existing := model.Product{}
+		err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ?", product.ID).
+			First(&existing).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrProductNotFound
+		}
+		if err != nil {
+			return err
+		}
+
+		tags, err := findTags(tx, tagNames)
+		if err != nil {
+			return err
+		}
+
+		// Select makes zero values such as a price of 0 save
+		if err := tx.Model(&existing).Select("Name", "Description", "Price").Updates(product).Error; err != nil {
+			return err
+		}
+
+		if err := tx.Model(&existing).Omit("Tags.*").Association("Tags").Replace(tags); err != nil {
+			return err
+		}
+		product.Tags = tags
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return &product, nil
+}
+
+func findTags(tx *gorm.DB, names []string) ([]model.Tag, error) {
+	tags := []model.Tag{}
+	if len(names) == 0 {
+		return tags, nil
+	}
+
+	if err := tx.Where("name IN ?", names).Order("name asc").Find(&tags).Error; err != nil {
+		return nil, err
+	}
+
+	// Compared here because MySQL ignores case in IN
+	for _, name := range names {
+		if !slices.ContainsFunc(tags, func(tag model.Tag) bool { return tag.Name == name }) {
+			return nil, fmt.Errorf("%w: %s", ErrUnknownTag, name)
+		}
+	}
+
+	return tags, nil
 }

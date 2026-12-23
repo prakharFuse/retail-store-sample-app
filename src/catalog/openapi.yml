@@ -65,6 +65,39 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/httputil.HTTPError"
+    post:
+      tags:
+        - catalog
+      summary: Create product
+      description: >-
+        Create a product with a server-generated ID. `tags` holds tag names from
+        `/catalog/tags`, not tag objects. Search results do not reflect this
+        write.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/model.ProductRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/model.Product"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
   "/catalog/search":
     get:
       tags:
@@ -127,6 +160,53 @@ paths:
           required: true
           schema:
             type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/model.Product"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/httputil.HTTPError"
+    put:
+      tags:
+        - catalog
+      summary: Update product
+      description: >-
+        Replace the whole product, including its tags. An empty `tags` list
+        removes all tags, and an `id` in the body is ignored. `tags` holds tag
+        names from `/catalog/tags`, not tag objects. Search results do not
+        reflect this write.
+      parameters:
+        - name: id
+          in: path
+          description: product ID
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/model.ProductRequest"
       responses:
         "200":
           description: OK
@@ -253,6 +333,31 @@ components:
           type: array
           items:
             "$ref": "#/components/schemas/model.Tag"
+    model.ProductRequest:
+      type: object
+      required:
+        - name
+        - description
+        - price
+        - tags
+      properties:
+        description:
+          type: string
+          description: Must not be only whitespace
+          minLength: 1
+        name:
+          type: string
+          description: Must not be only whitespace
+          minLength: 1
+        price:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        tags:
+          type: array
+          description: Names of existing tags, as listed by `/catalog/tags`
+          items:
+            type: string
     model.Tag:
       type: object
       properties:
