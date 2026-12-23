@@ -17,6 +17,7 @@
 package test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/aws-containers/retail-store-sample-app/catalog/httputil"
 	"github.com/aws-containers/retail-store-sample-app/catalog/model"
+	"github.com/aws-containers/retail-store-sample-app/catalog/repository"
 )
 
 var (
@@ -247,4 +249,45 @@ func TestUpdateProductUnknownTagChangesNothing(t *testing.T) {
 	product := getProduct(t, created.ID)
 	assert.Equal(t, "Test Widget", product.Name)
 	assert.Equal(t, []model.Tag{foodTag}, product.Tags)
+}
+
+// Reopening the repository reruns the migration and seeding, as a service restart does
+func getProductAfterRestart(t *testing.T, id string) model.Product {
+	t.Helper()
+
+	db, err := repository.NewRepository(dbConfig)
+	require.NoError(t, err)
+
+	product, err := db.GetProduct(id, context.Background())
+	require.NoError(t, err)
+
+	return *product
+}
+
+func TestCreatedProductSurvivesRestart(t *testing.T) {
+	created := createProduct(t, productBody())
+
+	product := getProductAfterRestart(t, created.ID)
+
+	assert.Equal(t, "Test Widget", product.Name)
+	assert.Equal(t, "A widget created by a test", product.Description)
+	assert.Equal(t, 42, product.Price)
+	assert.ElementsMatch(t, []model.Tag{clothingTag, foodTag}, product.Tags)
+}
+
+func TestUpdatedSeededProductSurvivesRestart(t *testing.T) {
+	id := "d27cf49f-b689-4a75-a249-d373e0330bb5"
+
+	writer := makeRequest("PUT", "/catalog/products/"+id, updateBody())
+	require.Equal(t, http.StatusOK, writer.Code, writer.Body.String())
+
+	product := getProductAfterRestart(t, id)
+
+	assert.Equal(t, model.Product{
+		ID:          id,
+		Name:        "Updated Widget",
+		Description: "A widget updated by a test",
+		Price:       99,
+		Tags:        []model.Tag{vehiclesTag},
+	}, product)
 }
