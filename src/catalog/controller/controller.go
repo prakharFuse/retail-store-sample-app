@@ -142,6 +142,42 @@ func (c *Controller) CreateProduct(ctx *gin.Context) {
 	ctx.JSON(http.StatusCreated, product)
 }
 
+// UpdateProduct godoc
+// @Summary Update product
+// @Description Replace a product and its tags
+// @Tags catalog
+// @Accept  json
+// @Produce  json
+// @Param id path string true "Product ID"
+// @Param product body model.ProductRequest true "New product values"
+// @Success 200 {object} model.Product
+// @Failure 400 {object} httputil.HTTPError
+// @Failure 404 {object} httputil.HTTPError
+// @Failure 500 {object} httputil.HTTPError
+// @Router /catalog/products/{id} [put]
+func (c *Controller) UpdateProduct(ctx *gin.Context) {
+	request, err := bindProductRequest(ctx)
+	if err != nil {
+		httputil.NewError(ctx, http.StatusBadRequest, err)
+		return
+	}
+
+	product, err := c.api.UpdateProduct(ctx.Param("id"), request, ctx.Request.Context())
+	if errors.Is(err, repository.ErrUnknownTag) {
+		httputil.NewError(ctx, http.StatusBadRequest, err)
+		return
+	}
+	if errors.Is(err, repository.ErrProductNotFound) {
+		httputil.NewError(ctx, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		httputil.NewError(ctx, http.StatusInternalServerError, err)
+		return
+	}
+	ctx.JSON(http.StatusOK, product)
+}
+
 // CatalogSize godoc
 // @Summary Get catalog size
 // @Description Get catalog size

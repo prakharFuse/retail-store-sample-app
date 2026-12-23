@@ -53,6 +53,16 @@ func (a *CatalogAPI) CreateProduct(request model.ProductRequest, ctx context.Con
 	return a.repository.CreateProduct(product, request.Tags, ctx)
 }
 
+func (a *CatalogAPI) UpdateProduct(id string, request model.ProductRequest, ctx context.Context) (*model.Product, error) {
+	product := model.Product{
+		ID:          id,
+		Name:        request.Name,
+		Description: request.Description,
+		Price:       *request.Price,
+	}
+	return a.repository.UpdateProduct(product, request.Tags, ctx)
+}
+
 func (a *CatalogAPI) GetTags(ctx context.Context) ([]model.Tag, error) {
 	return a.repository.GetTags(ctx)
 }
